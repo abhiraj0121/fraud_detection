@@ -1,138 +1,157 @@
 import math
 
 
-def normalize_ratio(value, max_value=1):
+# ---------------------------------------
+# SAFE NORMALIZATION
+# ---------------------------------------
+def normalize(value, max_value=1):
     if value is None:
-        return 0
-    return min(value / max_value, 1)
+        return 0.0
+    return min(value / max_value, 1.0)
 
 
-# -----------------------------------
-# Amount anomaly
-# -----------------------------------
-def amount_risk(current_amount, avg_amount):
-    if avg_amount is None or avg_amount == 0:
-        return 0
+# ---------------------------------------
+# 1. AMOUNT ANOMALY SCORE
+# ---------------------------------------
+def amount_score(txn, features):
 
-    ratio = current_amount / avg_amount
+    avg = features.get("avg_amount", 0)
+
+    if not avg:
+        return 0.0, 0.0
+
+    ratio = txn["amount"] / avg
 
     if ratio >= 5:
-        return 1.0
+        return 1.0, 0.25
     elif ratio >= 3:
-        return 0.7
+        return 0.7, 0.25
     elif ratio >= 2:
-        return 0.4
-    return 0.0
+        return 0.4, 0.25
+
+    return 0.0, 0.25
 
 
-def time_risk_score(txn_hour, features=None):
-    if txn_hour >= 0 and txn_hour <= 5:
-        return 1.0
-    elif txn_hour >= 22:
-        return 0.6
-    return 0.0
+# ---------------------------------------
+# 2. LOGIN BEHAVIOR SCORE
+# ---------------------------------------
+def login_score(features):
+
+    failed = features.get("failed_login_rate", 0)
+
+    score = normalize(failed)
+
+    return score, 0.15
 
 
-# def calculate_fraud_score(features, txn):
-#     """
-#     features = historical user features
-#     txn = current transaction payload
-#     """
+# ---------------------------------------
+# 3. DEVICE RISK SCORE
+# ---------------------------------------
+def device_score(txn, features):
 
-#     score = 0.0
+    primary_device = features.get("primary_device")
 
-#     # -----------------------------------
-#     # 1. Higher than normal transaction
-#     # weight = 25%
-#     # -----------------------------------
-#     score += amount_risk(txn["amount"], features.get("avg_amount")) * 0.25
+    if primary_device is None:
+        return 0.5, 0.20  # unknown user baseline risk
 
-#     # -----------------------------------
-#     # 2. Failed login behavior
-#     # weight = 15%
-#     # -----------------------------------
-#     score += normalize_ratio(features.get("failed_login_rate", 0)) * 0.15
+    if txn["device_id"] != primary_device:
+        return 1.0, 0.20
 
-#     # -----------------------------------
-#     # 3. Geo switch behavior
-#     # weight = 15%
-#     # -----------------------------------
-#     score += normalize_ratio(features.get("geo_switch_ratio_consecutive", 0)) * 0.15
-
-#     # -----------------------------------
-#     # 4. New / untrusted device
-#     # weight = 15%
-#     # -----------------------------------
-#     score += normalize_ratio(features.get("untrusted_ratio", 0)) * 0.15
-
-#     # -----------------------------------
-#     # 5. Odd hour transaction
-#     # weight = 10%
-#     # ----------------------------------
-#     score += time_risk_score(txn["hour"]) * 0.10
-
-#     # -----------------------------------
-#     # 6. Velocity anomaly
-#     # weight = 20%
-#     # -----------------------------------
-#     max_velocity = features.get("max_velocity_kmh", 0)
-
-#     if max_velocity > 900:
-#         velocity_risk = 1.0
-#     elif max_velocity > 300:
-#         velocity_risk = 0.6
-#     else:
-#         velocity_risk = 0.0
-
-#     score += velocity_risk * 0.20
-
-#     # Final clamp
-#     score = min(round(score, 2), 1.0)
-
-#     return score
+    return 0.0, 0.20
 
 
+# ---------------------------------------
+# 4. GEO RISK SCORE
+# ---------------------------------------
+def geo_score(txn, features):
+
+    primary_location = str(features.get("primary_location", "")).lower()
+    current_location = str(txn.get("location", "")).lower()
+
+    if not primary_location:
+        return 0.3, 0.15
+
+    if current_location != primary_location:
+        return 1.0, 0.15
+
+    return 0.0, 0.15
+
+
+# ---------------------------------------
+# 5. TIME ANOMALY SCORE
+# ---------------------------------------
+def time_score(txn, features):
+
+    hour = txn.get("hour", 0)
+    primary_hour = features.get("primary_hour")
+
+    if primary_hour is None:
+        return 0.3, 0.10
+
+    deviation = abs(hour - int(primary_hour))
+
+    if deviation >= 8:
+        return 1.0, 0.10
+    elif deviation >= 5:
+        return 0.6, 0.10
+    elif deviation >= 3:
+        return 0.3, 0.10
+
+    return 0.0, 0.10
+
+
+# ---------------------------------------
+# 6. VOLUME / ACTIVITY SCORE
+# ---------------------------------------
+def volume_score(features):
+
+    txn_count = features.get("txn_count", 0)
+
+    if txn_count < 3:
+        return 0.7, 0.05  # new/low history user risk
+
+    return 0.0, 0.05
+
+
+# ---------------------------------------
+# MAIN FRAUD SCORING ENGINE
+# ---------------------------------------
 def calculate_fraud_score(features, txn):
 
     breakdown = {}
 
-    breakdown["amount_anomaly"] = (
-        amount_risk(txn["amount"], features.get("avg_amount")) * 0.25
-    )
+    amt, w = amount_score(txn, features)
+    breakdown["amount_anomaly"] = round(amt * w, 4)
 
-    breakdown["login_failure"] = (
-        normalize_ratio(features.get("failed_login_rate", 0)) * 0.15
-    )
+    login, w = login_score(features)
+    breakdown["login_behavior"] = round(login * w, 4)
 
-    breakdown["geo_switching"] = (
-        normalize_ratio(features.get("geo_switch_ratio_consecutive", 0)) * 0.15
-    )
+    device, w = device_score(txn, features)
+    breakdown["device_risk"] = round(device * w, 4)
 
-    breakdown["device_risk"] = (
-        normalize_ratio(features.get("untrusted_ratio", 0)) * 0.15
-    )
+    geo, w = geo_score(txn, features)
+    breakdown["geo_risk"] = round(geo * w, 4)
 
-    breakdown["odd_hour"] = time_risk_score(txn["hour"]) * 0.10
+    time, w = time_score(txn, features)
+    breakdown["time_risk"] = round(time * w, 4)
 
-    max_velocity = features.get("max_velocity_kmh", 0)
-
-    if max_velocity > 900:
-        velocity_risk = 1
-    elif max_velocity > 300:
-        velocity_risk = 0.6
-    else:
-        velocity_risk = 0
-
-    breakdown["velocity"] = velocity_risk * 0.20
+    vol, w = volume_score(features)
+    breakdown["volume_risk"] = round(vol * w, 4)
 
     score = round(sum(breakdown.values()), 2)
 
     return min(score, 1.0), breakdown
 
 
+# ---------------------------------------
+# RISK CLASSIFIER
+# ---------------------------------------
 def risk_band(score):
+
     if score >= 0.80:
         return "HIGH", "BLOCK"
+
     elif score >= 0.40:
         return "MEDIUM", "REVIEW"
+
     return "LOW", "APPROVE"
