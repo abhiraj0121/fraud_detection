@@ -1,48 +1,78 @@
-from services.rules_engine import amount_risk
-from services.user_behaviour import time_anomaly_score
+# ---------------------------------------
+# MAIN EXPLANATION ENGINE
+# ---------------------------------------
+def generate_reasons(features, txn, breakdown=None):
 
-
-def generate_reasons(features, txn):
     reasons = []
 
-    # --------------------------
-    # 1. Amount anomaly
-    # --------------------------
-    amt = amount_risk(txn["amount"], features.get("avg_amount"))
-    if amt > 0:
-        reasons.append(f"Unusual transaction amount detected (risk={amt})")
+    breakdown = breakdown or {}
 
-    # --------------------------
-    # 2. Failed login
-    # --------------------------
-    if features.get("failed_login_rate", 0) > 0.5:
-        reasons.append("Multiple failed login attempts detected")
+    # ---------------------------------------
+    # 1. AMOUNT ANOMALY
+    # ---------------------------------------
+    if breakdown.get("amount_anomaly", 0) > 0:
 
-    # --------------------------
-    # 3. Geo switching
-    # --------------------------
-    if features.get("geo_switch_ratio_consecutive", 0) > 0.6:
-        reasons.append("Frequent location switching detected")
+        avg = features.get("avg_amount", 0)
+        ratio = txn["amount"] / avg if avg else 0
 
-    # --------------------------
-    # 4. Device risk
-    # --------------------------
-    if features.get("untrusted_ratio", 0) > 0.5:
-        reasons.append("Device appears untrusted or new")
+        reasons.append(
+            f"Transaction amount is {round(ratio, 2)} times higher than user average"
+        )
 
-    # --------------------------
-    # 5. Velocity
-    # --------------------------
-    if features.get("max_velocity_kmh", 0) > 300:
-        reasons.append("Abnormal movement velocity detected")
+    # ---------------------------------------
+    # 2. LOGIN BEHAVIOR
+    # ---------------------------------------
+    if breakdown.get("login_behavior", 0) > 0:
+        reasons.append(
+            "User shows unusual login failure pattern compared to normal behavior"
+        )
 
-    # --------------------------
-    # 6. Time behavior anomaly
-    # --------------------------
-    time_risk = time_anomaly_score(txn["hour"], features)
+    # ---------------------------------------
+    # 3. DEVICE ANOMALY
+    # ---------------------------------------
+    if breakdown.get("device_risk", 0) > 0:
 
-    if time_risk > 0.5:
-        reasons.append("Transaction time deviates from user's normal activity pattern")
+        reasons.append(
+            f"Transaction is using a new or unrecognized device (device_id={txn.get('device_id')})"
+        )
 
-    # 🔥 CRITICAL FIX
-    return reasons or []
+    # ---------------------------------------
+    # 4. LOCATION ANOMALY
+    # ---------------------------------------
+    if breakdown.get("geo_risk", 0) > 0:
+
+        primary = features.get("primary_location", "unknown")
+        current = txn.get("location", "unknown")
+
+        reasons.append(
+            f"Location mismatch detected: usual={primary}, current={current}"
+        )
+
+    # ---------------------------------------
+    # 5. TIME ANOMALY
+    # ---------------------------------------
+    if breakdown.get("time_risk", 0) > 0:
+
+        primary_hour = features.get("primary_hour")
+        current_hour = txn.get("hour")
+
+        reasons.append(
+            f"Transaction time anomaly detected (usual hour ~{primary_hour}, current {current_hour})"
+        )
+
+    # ---------------------------------------
+    # 6. LOW ACTIVITY / BEHAVIOR SHIFT
+    # ---------------------------------------
+    if breakdown.get("volume_risk", 0) > 0:
+
+        reasons.append(
+            "User has low historical activity, making this transaction statistically risky"
+        )
+
+    # ---------------------------------------
+    # FINAL FALLBACK
+    # ---------------------------------------
+    if not reasons:
+        reasons.append("No strong anomaly detected in user behavioral profile")
+
+    return reasons
