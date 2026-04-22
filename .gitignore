@@ -1,0 +1,101 @@
+# =========================
+# Python
+# =========================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.pyd
+
+# Virtual Environments
+venv/
+env/
+.venv/
+ENV/
+
+# =========================
+# FastAPI / App Logs
+# =========================
+*.log
+logs/
+*.pid
+
+# =========================
+# Jupyter Notebook
+# =========================
+.ipynb_checkpoints/
+
+# =========================
+# Environment Variables / Secrets
+# =========================
+.env
+.env.*
+!.env.example
+
+# =========================
+# IDE / Editor
+# =========================
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# =========================
+# OS Files
+# =========================
+.DS_Store
+Thumbs.db
+
+# =========================
+# Build / Distribution
+# =========================
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# =========================
+# Docker
+# =========================
+docker-data/
+*.tar
+
+# =========================
+# Project Specific
+# =========================
+
+# Ignore runtime/generated outputs
+features_output.csv
+
+# Ignore local DB seed/generated files if needed
+db/data/*.csv
+
+# Keep schema/init scripts
+!db/init.sql
+!db/seed.py
+
+# Ignore notebook checkpoints
+notebooks/.ipynb_checkpoints/
+
+# If model files added later
+*.pkl
+*.joblib
+*.onnx
+models/
+
+# Temporary files
+tmp/
+temp/
+.cache/
+
+# Test reports
+htmlcov/
+.coverage
+.pytest_cache/
+
+# k6 output reports
+results/
+*.json
+*.html

@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+psycopg2-binary
+kafka-python
+pandas
+numpy
+sqlalchemy
+python-dotenv
+jinja2

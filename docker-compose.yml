@@ -1,0 +1,95 @@
+version: "3.9"
+
+services:
+
+  # -----------------------------------
+  # PostgreSQL Database
+  # -----------------------------------
+  db:
+    image: postgres:15
+    container_name: fraud_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: fraud_db
+      POSTGRES_USER: fraud_user
+      POSTGRES_PASSWORD: fraud_pass
+    ports:
+      - "5555:5432"
+    volumes:
+      - fraud_detect_postgres_data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql
+
+  # -----------------------------------
+  # Kafka Broker
+  # -----------------------------------
+  kafka:
+    image: confluentinc/cp-kafka:7.6.1
+    container_name: fraud_kafka
+    restart: unless-stopped
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: fraud_kafka_ui
+    restart: unless-stopped
+    depends_on:
+      - kafka
+    ports:
+      - "1235:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: fraud-cluster
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+  # -----------------------------------
+  # FastAPI Backend
+  # -----------------------------------
+  backend:
+    build:
+      context: ./backend
+    container_name: fraud_api
+    restart: unless-stopped
+    depends_on:
+      - db
+      - kafka
+    ports:
+      - "1234:8000"
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgresql://fraud_user:fraud_pass@db:5432/fraud_db
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    volumes:
+      - ./backend:/app
+
+  # -----------------------------------
+  # Fraud Consumer Worker
+  # -----------------------------------
+  worker:
+    build:
+      context: ./backend
+    container_name: fraud_worker
+    restart: unless-stopped
+    depends_on:
+      - db
+      - kafka
+    command: python workers/fraud_consumer.py
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgresql://fraud_user:fraud_pass@db:5432/fraud_db
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    volumes:
+      - ./backend:/app
+
+volumes:
+  fraud_detect_postgres_data:
